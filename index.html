@@ -1,0 +1,539 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, maximum-scale=1.0, user-scalable=no" />
+
+  <title>World Cup • Live Scores</title>
+  <meta name="description" content="Premium live World Cup scoreboard with real-time scores, search and filters." />
+
+  <!-- PWA -->
+  <link rel="manifest" href="./manifest.json" />
+  <meta name="theme-color" content="#020617" />
+
+  <!-- Apple / iOS native feel -->
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="WC Scores" />
+  <!-- Placeholder icons (swap for your own PNGs when you have them) -->
+  <link rel="apple-touch-icon" href="https://cdn.jsdelivr.net/gh/twitter/twemoji@14.0.2/assets/72x72/1f3c6.png" />
+  <link rel="apple-touch-icon" sizes="180x180" href="https://cdn.jsdelivr.net/gh/twitter/twemoji@14.0.2/assets/72x72/1f3c6.png" />
+  <link rel="icon" href="https://cdn.jsdelivr.net/gh/twitter/twemoji@14.0.2/assets/svg/1f3c6.svg" type="image/svg+xml" />
+
+  <!-- Tailwind via CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          colors: {
+            base:   '#020617', // deep slate-950
+            panel:  '#0b1220',
+            live:   '#22ff88', // neon green
+            danger: '#ff3b5c',
+            accent: '#4f8cff',
+          },
+          fontFamily: {
+            sans: ['-apple-system','BlinkMacSystemFont','SF Pro Display','Inter','Segoe UI','Roboto','sans-serif'],
+          },
+          boxShadow: {
+            glass: '0 8px 32px rgba(0,0,0,0.45)',
+            glow:  '0 0 0 1px rgba(34,255,136,0.35), 0 0 22px rgba(34,255,136,0.25)',
+          },
+          keyframes: {
+            pulseLive: {
+              '0%,100%': { opacity: '1', transform: 'scale(1)' },
+              '50%':     { opacity: '.35', transform: 'scale(.85)' },
+            },
+            pop: { '0%': { transform: 'scale(1.6)', color: '#22ff88' }, '100%': { transform: 'scale(1)' } },
+            fadeUp: { '0%': { opacity: '0', transform: 'translateY(8px)' }, '100%': { opacity: '1', transform: 'translateY(0)' } },
+          },
+          animation: {
+            pulseLive: 'pulseLive 1.1s ease-in-out infinite',
+            pop: 'pop .45s ease-out',
+            fadeUp: 'fadeUp .35s ease-out both',
+          },
+        },
+      },
+    };
+  </script>
+
+  <style>
+    html, body { background: #020617; }
+    body {
+      /* respect the iPhone notch / home indicator */
+      padding-top: env(safe-area-inset-top);
+      padding-bottom: env(safe-area-inset-bottom);
+      -webkit-tap-highlight-color: transparent;
+      overscroll-behavior-y: contain;
+    }
+    .glass {
+      background: linear-gradient(180deg, rgba(255,255,255,0.06), rgba(255,255,255,0.02));
+      backdrop-filter: blur(14px) saturate(140%);
+      -webkit-backdrop-filter: blur(14px) saturate(140%);
+      border: 1px solid rgba(255,255,255,0.08);
+    }
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+    /* subtle pitch-glow background */
+    .bg-stadium {
+      background:
+        radial-gradient(900px 500px at 50% -10%, rgba(79,140,255,0.18), transparent 60%),
+        radial-gradient(700px 400px at 100% 0%, rgba(34,255,136,0.10), transparent 55%),
+        #020617;
+    }
+  </style>
+</head>
+
+<body class="bg-stadium text-slate-100 font-sans antialiased min-h-screen selection:bg-live/30">
+
+  <!-- ===================== Sticky Header (thumb-reachable controls) ===================== -->
+  <header class="sticky top-0 z-30 px-4 pt-3 pb-3 glass border-b border-white/10"
+          style="padding-top: calc(env(safe-area-inset-top) + 0.5rem);">
+    <div class="max-w-2xl mx-auto">
+      <div class="flex items-center justify-between gap-3 mb-3">
+        <div class="flex items-center gap-2 min-w-0">
+          <span class="text-2xl leading-none">🏆</span>
+          <div class="min-w-0">
+            <h1 class="text-lg font-extrabold tracking-tight leading-none truncate">World Cup</h1>
+            <p class="text-[11px] text-slate-400 leading-none mt-0.5">Live Scoreboard</p>
+          </div>
+        </div>
+        <button id="refreshBtn" title="Refresh"
+                class="flex items-center gap-2 text-xs font-medium px-3 py-1.5 rounded-full glass active:scale-95 transition">
+          <span id="statusDot" class="h-2 w-2 rounded-full bg-slate-500"></span>
+          <span id="statusText" class="text-slate-300">Connecting…</span>
+        </button>
+      </div>
+
+      <!-- Search -->
+      <div class="relative">
+        <svg class="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg>
+        <input id="search" type="search" inputmode="search" autocomplete="off"
+               placeholder="Search team…"
+               class="w-full rounded-2xl bg-white/5 border border-white/10 pl-10 pr-4 py-2.5 text-sm placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-live/50" />
+      </div>
+
+      <!-- Status filter chips -->
+      <div id="statusFilters" class="flex gap-2 mt-3 overflow-x-auto no-scrollbar -mx-1 px-1">
+        <!-- chips injected -->
+      </div>
+
+      <!-- Stage filter chips -->
+      <div id="stageFilters" class="flex gap-2 mt-2 overflow-x-auto no-scrollbar -mx-1 px-1">
+        <!-- chips injected -->
+      </div>
+    </div>
+  </header>
+
+  <!-- ===================== Feed ===================== -->
+  <main class="max-w-2xl mx-auto px-4 pt-4 pb-24">
+    <div id="banner" class="hidden mb-3 text-xs rounded-xl px-3 py-2 glass text-amber-200/90"></div>
+    <div id="feed" class="space-y-3"></div>
+
+    <!-- skeletons -->
+    <div id="skeletons" class="space-y-3">
+      <div class="glass rounded-3xl h-28 animate-pulse"></div>
+      <div class="glass rounded-3xl h-28 animate-pulse"></div>
+      <div class="glass rounded-3xl h-28 animate-pulse"></div>
+    </div>
+
+    <div id="empty" class="hidden text-center py-16">
+      <div class="text-5xl mb-3">🔍</div>
+      <p class="text-slate-300 font-semibold">No matches found</p>
+      <p class="text-slate-500 text-sm mt-1">Try a different search or filter.</p>
+    </div>
+  </main>
+
+  <footer class="max-w-2xl mx-auto px-4 pb-6 text-center text-[11px] text-slate-600">
+    Live data via ESPN public API · Add to Home Screen for the full app experience
+  </footer>
+
+  <script>
+  /* ============================================================================
+     World Cup Live Scoreboard — vanilla JS
+     Real live data from ESPN's public (key-less, CORS-enabled) scoreboard API.
+     Falls back to a small demo set only if the network is unreachable.
+     ============================================================================ */
+
+  // ---- Config -------------------------------------------------------------
+  // ESPN soccer league slugs you can swap in:
+  //   fifa.world  -> FIFA World Cup            fifa.wwc -> Women's World Cup
+  //   fifa.worldq.* -> qualifiers              uefa.euro, conmebol.america ...
+  const LEAGUE = 'fifa.world';
+  // Pull the whole tournament window so Upcoming/Completed filters are meaningful.
+  // (ESPN accepts a single day YYYYMMDD or a range YYYYMMDD-YYYYMMDD.)
+  const DATE_RANGE = '20260601-20260731';
+  const API = `https://site.api.espn.com/apis/site/v2/sports/soccer/${LEAGUE}/scoreboard?dates=${DATE_RANGE}`;
+
+  const POLL_LIVE_MS = 15000;  // refresh cadence when a game is live
+  const POLL_IDLE_MS = 60000;  // refresh cadence otherwise
+
+  // ---- State --------------------------------------------------------------
+  const state = {
+    matches: [],
+    search: '',
+    status: 'all',          // all | live | upcoming | completed
+    stage: 'all',
+    prevScores: {},         // id -> "h-a" for score-change animation
+    usingDemo: false,
+    pollTimer: null,
+  };
+
+  const STATUS_FILTERS = [
+    { key: 'all',       label: 'All' },
+    { key: 'live',      label: '🔴 Live' },
+    { key: 'upcoming',  label: 'Upcoming' },
+    { key: 'completed', label: 'Completed' },
+  ];
+
+  // ---- Flag emojis (fallback when ESPN flag image is missing) -------------
+  const FLAGS = {
+    'qatar':'🇶🇦','ecuador':'🇪🇨','senegal':'🇸🇳','netherlands':'🇳🇱','england':'🏴󠁧󠁢󠁥󠁮󠁧󠁿',
+    'iran':'🇮🇷','united states':'🇺🇸','usa':'🇺🇸','wales':'🏴󠁧󠁢󠁷󠁬󠁳󠁿','argentina':'🇦🇷','saudi arabia':'🇸🇦',
+    'mexico':'🇲🇽','poland':'🇵🇱','france':'🇫🇷','australia':'🇦🇺','denmark':'🇩🇰','tunisia':'🇹🇳',
+    'spain':'🇪🇸','costa rica':'🇨🇷','germany':'🇩🇪','japan':'🇯🇵','belgium':'🇧🇪','canada':'🇨🇦',
+    'morocco':'🇲🇦','croatia':'🇭🇷','brazil':'🇧🇷','serbia':'🇷🇸','switzerland':'🇨🇭','cameroon':'🇨🇲',
+    'portugal':'🇵🇹','ghana':'🇬🇭','uruguay':'🇺🇾','south korea':'🇰🇷','korea republic':'🇰🇷',
+    'italy':'🇮🇹','colombia':'🇨🇴','peru':'🇵🇪','chile':'🇨🇱','nigeria':'🇳🇬','egypt':'🇪🇬',
+    'algeria':'🇩🇿','ivory coast':'🇨🇮',"côte d'ivoire":'🇨🇮','sweden':'🇸🇪','norway':'🇳🇴',
+    'austria':'🇦🇹','ukraine':'🇺🇦','scotland':'🏴󠁧󠁢󠁳󠁣󠁴󠁿','turkey':'🇹🇷','türkiye':'🇹🇷','greece':'🇬🇷',
+    'paraguay':'🇵🇾','venezuela':'🇻🇪','panama':'🇵🇦','jamaica':'🇯🇲','new zealand':'🇳🇿',
+    'south africa':'🇿🇦','mali':'🇲🇱','jordan':'🇯🇴','uzbekistan':'🇺🇿','iraq':'🇮🇶','qatar ':'🇶🇦',
+    'czechia':'🇨🇿','czech republic':'🇨🇿','romania':'🇷🇴','hungary':'🇭🇺','slovenia':'🇸🇮',
+    'slovakia':'🇸🇰','russia':'🇷🇺','honduras':'🇭🇳','el salvador':'🇸🇻','bolivia':'🇧🇴',
+    'haiti':'🇭🇹','curaçao':'🇨🇼','cape verde':'🇨🇻','dr congo':'🇨🇩','angola':'🇦🇴',
+  };
+  const flagFor = (name) => FLAGS[(name||'').trim().toLowerCase()] || '🏳️';
+
+  // ---- Stage detection ----------------------------------------------------
+  function detectStage(headline = '') {
+    const h = headline.toLowerCase();
+    if (h.includes('group'))                              return 'Group Stage';
+    if (h.includes('round of 32'))                        return 'Round of 32';
+    if (h.includes('round of 16'))                        return 'Round of 16';
+    if (h.includes('quarter'))                            return 'Quarterfinals';
+    if (h.includes('semi'))                               return 'Semifinals';
+    if (h.includes('third') || h.includes('3rd'))         return 'Third Place';
+    if (h.includes('final'))                              return 'Final';
+    if (h.includes('play-off') || h.includes('playoff')) return 'Play-off';
+    return 'Other';
+  }
+  const STAGE_ORDER = ['Group Stage','Round of 32','Round of 16','Quarterfinals','Semifinals','Third Place','Final','Play-off','Other'];
+
+  // ---- Normalize ESPN event -> match -------------------------------------
+  function normalize(event) {
+    const comp = (event.competitions && event.competitions[0]) || {};
+    const st   = (event.status || comp.status || {});
+    const type = (st.type || {});
+    const state_ = type.state || 'pre'; // 'pre' | 'in' | 'post'
+
+    const comps = comp.competitors || [];
+    const find = (ha) => comps.find(c => c.homeAway === ha) || comps[0] || {};
+    const home = find('home'), away = find('away');
+
+    const teamData = (c) => {
+      const t = (c && c.team) || {};
+      const name = t.displayName || t.name || t.shortDisplayName || 'TBD';
+      const logo = t.logo || (Array.isArray(t.logos) && t.logos[0] && t.logos[0].href) || '';
+      return {
+        name,
+        abbr: t.abbreviation || (name.slice(0,3).toUpperCase()),
+        score: (c && c.score != null) ? String(c.score) : '',
+        logo,
+        flag: flagFor(name),
+        winner: !!(c && c.winner),
+      };
+    };
+
+    const headline = (Array.isArray(comp.notes) && comp.notes[0] && comp.notes[0].headline) || event.name || '';
+
+    return {
+      id: String(event.id || comp.id || Math.random()),
+      date: event.date || comp.date,
+      state: state_,
+      isLive: state_ === 'in',
+      completed: state_ === 'post' || !!type.completed,
+      detail: type.shortDetail || type.detail || type.description || '',
+      clock: st.displayClock || '',
+      period: st.period || 0,
+      stage: detectStage(headline),
+      venue: (comp.venue && comp.venue.fullName) || '',
+      home: teamData(home),
+      away: teamData(away),
+    };
+  }
+
+  // ---- Fetch --------------------------------------------------------------
+  async function fetchMatches() {
+    const res = await fetch(API, { cache: 'no-store' });
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    const data = await res.json();
+    const events = Array.isArray(data.events) ? data.events : [];
+    return events.map(normalize).filter(m => m.home && m.away);
+  }
+
+  // ---- Demo fallback (only if network fails) ------------------------------
+  function demoMatches() {
+    const now = Date.now();
+    const mk = (id, stage, state_, detail, clock, h, hs, a, as_, mins) => ({
+      id, date: new Date(now + mins*60000).toISOString(), state: state_,
+      isLive: state_==='in', completed: state_==='post', detail, clock,
+      period: state_==='in'?2:0, stage, venue: 'Demo Stadium',
+      home: { name:h, abbr:h.slice(0,3).toUpperCase(), score:hs, logo:'', flag:flagFor(h), winner:false },
+      away: { name:a, abbr:a.slice(0,3).toUpperCase(), score:as_, logo:'', flag:flagFor(a), winner:false },
+    });
+    return [
+      mk('d1','Group Stage','in',"67'", "67'", 'Brazil','2','Serbia','1', 0),
+      mk('d2','Group Stage','in',"23'", "23'", 'Argentina','1','Mexico','0', 0),
+      mk('d3','Round of 16','pre','', '', 'France','','England','', 180),
+      mk('d4','Group Stage','post','FT','', 'Spain','3','Germany','1', -120),
+      mk('d5','Group Stage','post','FT','', 'Portugal','2','Uruguay','2', -240),
+    ];
+  }
+
+  // ---- Filtering ----------------------------------------------------------
+  function visibleMatches() {
+    const q = state.search.trim().toLowerCase();
+    return state.matches.filter(m => {
+      if (state.status === 'live'      && !m.isLive)    return false;
+      if (state.status === 'upcoming'  && m.state!=='pre') return false;
+      if (state.status === 'completed' && !m.completed) return false;
+      if (state.stage !== 'all' && m.stage !== state.stage) return false;
+      if (q) {
+        const hay = (m.home.name + ' ' + m.away.name + ' ' + m.home.abbr + ' ' + m.away.abbr).toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    }).sort((a,b) => {
+      // Live first, then upcoming (soonest), then completed (most recent)
+      const rank = m => m.isLive ? 0 : (m.state==='pre' ? 1 : 2);
+      if (rank(a) !== rank(b)) return rank(a) - rank(b);
+      const ta = new Date(a.date).getTime(), tb = new Date(b.date).getTime();
+      return rank(a)===2 ? tb - ta : ta - tb;
+    });
+  }
+
+  // ---- Rendering ----------------------------------------------------------
+  const $ = (s) => document.querySelector(s);
+
+  function fmtKickoff(iso) {
+    if (!iso) return 'TBD';
+    const d = new Date(iso);
+    const today = new Date();
+    const sameDay = d.toDateString() === today.toDateString();
+    const time = d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+    if (sameDay) return `Today · ${time}`;
+    const day = d.toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' });
+    return `${day} · ${time}`;
+  }
+
+  function teamRow(t, opts) {
+    const dim = opts.dim ? 'opacity-60' : '';
+    const bold = t.winner ? 'font-extrabold' : 'font-semibold';
+    const logo = t.logo
+      ? `<img src="${t.logo}" alt="" class="h-7 w-7 object-contain rounded-sm"
+            onerror="this.replaceWith(Object.assign(document.createElement('span'),{className:'text-2xl leading-none',textContent:'${t.flag}'}))" />`
+      : `<span class="text-2xl leading-none">${t.flag}</span>`;
+    return `
+      <div class="flex items-center justify-between gap-3 ${dim}">
+        <div class="flex items-center gap-3 min-w-0">
+          ${logo}
+          <span class="${bold} text-[15px] truncate">${t.name}</span>
+        </div>
+        <span class="${opts.scoreClass} tabular-nums text-2xl font-black w-8 text-right">${opts.score}</span>
+      </div>`;
+  }
+
+  function card(m, animate) {
+    const live = m.isLive;
+    const ring = live ? 'shadow-glow' : 'shadow-glass';
+    const scoreShown = (s) => (m.state === 'pre' ? '–' : (s || '0'));
+    const scoreColor = live ? 'text-live' : 'text-slate-100';
+
+    // score-change pop animation
+    const key = m.home.score + '-' + m.away.score;
+    const changed = animate && state.prevScores[m.id] !== undefined && state.prevScores[m.id] !== key && live;
+    const popCls = changed ? 'animate-pop' : '';
+
+    const badge = live
+      ? `<span class="inline-flex items-center gap-1.5 text-[11px] font-bold text-live bg-live/10 border border-live/30 rounded-full px-2 py-0.5">
+           <span class="h-1.5 w-1.5 rounded-full bg-live animate-pulseLive"></span>LIVE</span>`
+      : m.completed
+        ? `<span class="text-[11px] font-bold text-slate-400 bg-white/5 border border-white/10 rounded-full px-2 py-0.5">FULL TIME</span>`
+        : `<span class="text-[11px] font-bold text-accent bg-accent/10 border border-accent/30 rounded-full px-2 py-0.5">UPCOMING</span>`;
+
+    const clockOrTime = live
+      ? `<span class="text-live font-bold tabular-nums">${m.clock || m.detail || "LIVE"}</span>`
+      : m.completed
+        ? `<span class="text-slate-400">${m.detail || 'FT'}</span>`
+        : `<span class="text-slate-300">${fmtKickoff(m.date)}</span>`;
+
+    return `
+      <article class="glass ${ring} rounded-3xl p-4 animate-fadeUp">
+        <div class="flex items-center justify-between mb-3">
+          <span class="text-[11px] uppercase tracking-wide text-slate-400 font-semibold truncate">${m.stage}${m.venue ? ' · ' + m.venue : ''}</span>
+          ${badge}
+        </div>
+        <div class="space-y-2 ${popCls}">
+          ${teamRow(m.home, { score: scoreShown(m.home.score), scoreClass: scoreColor, dim: m.completed && m.away.winner })}
+          ${teamRow(m.away, { score: scoreShown(m.away.score), scoreClass: scoreColor, dim: m.completed && m.home.winner })}
+        </div>
+        <div class="mt-3 pt-3 border-t border-white/5 text-[12px] flex items-center justify-between">
+          ${clockOrTime}
+          <span class="text-slate-500">${m.home.abbr} v ${m.away.abbr}</span>
+        </div>
+      </article>`;
+  }
+
+  function renderChips() {
+    // status chips
+    $('#statusFilters').innerHTML = STATUS_FILTERS.map(f => {
+      const active = state.status === f.key;
+      return `<button data-status="${f.key}"
+        class="shrink-0 text-xs font-semibold px-3.5 py-1.5 rounded-full border transition active:scale-95
+        ${active ? 'bg-live text-base border-live shadow-glow' : 'bg-white/5 text-slate-300 border-white/10'}">${f.label}</button>`;
+    }).join('');
+
+    // stage chips (derived from data)
+    const present = [...new Set(state.matches.map(m => m.stage))]
+      .sort((a,b)=>STAGE_ORDER.indexOf(a)-STAGE_ORDER.indexOf(b));
+    const stages = ['all', ...present];
+    $('#stageFilters').innerHTML = stages.map(s => {
+      const active = state.stage === s;
+      const label = s === 'all' ? 'All Stages' : s;
+      return `<button data-stage="${s}"
+        class="shrink-0 text-xs font-medium px-3.5 py-1.5 rounded-full border transition active:scale-95
+        ${active ? 'bg-accent text-white border-accent' : 'bg-white/5 text-slate-300 border-white/10'}">${label}</button>`;
+    }).join('');
+  }
+
+  function render(animate = true) {
+    $('#skeletons').classList.add('hidden');
+    renderChips();
+    const list = visibleMatches();
+    const feed = $('#feed');
+
+    $('#empty').classList.toggle('hidden', list.length !== 0);
+    feed.innerHTML = list.map(m => card(m, animate)).join('');
+
+    // remember scores for next-tick animation
+    const next = {};
+    state.matches.forEach(m => next[m.id] = m.home.score + '-' + m.away.score);
+    state.prevScores = next;
+  }
+
+  // ---- Status indicator ---------------------------------------------------
+  function setStatus(kind) {
+    const dot = $('#statusDot'), text = $('#statusText');
+    const liveCount = state.matches.filter(m => m.isLive).length;
+    dot.className = 'h-2 w-2 rounded-full';
+    if (kind === 'live' && liveCount) {
+      dot.classList.add('bg-live','animate-pulseLive');
+      text.textContent = `${liveCount} live`;
+    } else if (kind === 'ok') {
+      dot.classList.add('bg-live');
+      text.textContent = 'Live';
+    } else if (kind === 'demo') {
+      dot.classList.add('bg-amber-400');
+      text.textContent = 'Demo';
+    } else if (kind === 'error') {
+      dot.classList.add('bg-danger');
+      text.textContent = 'Offline';
+    } else {
+      dot.classList.add('bg-slate-500');
+      text.textContent = 'Connecting…';
+    }
+  }
+
+  function showBanner(msg) {
+    const b = $('#banner');
+    if (!msg) { b.classList.add('hidden'); return; }
+    b.textContent = msg; b.classList.remove('hidden');
+  }
+
+  // ---- Load + poll loop ---------------------------------------------------
+  async function load(animate = true) {
+    try {
+      const matches = await fetchMatches();
+      state.matches = matches;
+      state.usingDemo = false;
+      if (matches.length === 0) {
+        showBanner('No World Cup fixtures returned for this window. Showing demo data.');
+        state.matches = demoMatches();
+        state.usingDemo = true;
+        setStatus('demo');
+      } else {
+        showBanner('');
+        setStatus(matches.some(m => m.isLive) ? 'live' : 'ok');
+      }
+    } catch (err) {
+      console.warn('Live fetch failed:', err);
+      if (state.matches.length === 0 || state.usingDemo) {
+        state.matches = demoMatches();
+        state.usingDemo = true;
+        showBanner('⚠️ Couldn’t reach the live feed — showing demo data. Scores will reconnect automatically.');
+        setStatus('demo');
+      } else {
+        setStatus('error'); // keep last good data on screen
+      }
+    }
+    render(animate);
+    scheduleNext();
+  }
+
+  function scheduleNext() {
+    clearTimeout(state.pollTimer);
+    const anyLive = state.matches.some(m => m.isLive);
+    const delay = state.usingDemo ? POLL_LIVE_MS : (anyLive ? POLL_LIVE_MS : POLL_IDLE_MS);
+    state.pollTimer = setTimeout(() => load(true), delay);
+  }
+
+  // If we're on demo data, also nudge the scores so the UI feels alive while offline.
+  setInterval(() => {
+    if (!state.usingDemo) return;
+    let touched = false;
+    state.matches.forEach(m => {
+      if (m.isLive && Math.random() < 0.25) {
+        const t = Math.random() < 0.5 ? m.home : m.away;
+        t.score = String((parseInt(t.score || '0', 10)) + 1);
+        touched = true;
+      }
+      if (m.isLive) { // tick the clock
+        const mins = parseInt((m.clock||'0'), 10) || 0;
+        m.clock = Math.min(mins + 1, 90) + "'";
+      }
+    });
+    if (touched || state.matches.some(m=>m.isLive)) render(true);
+  }, 5000);
+
+  // ---- Events -------------------------------------------------------------
+  $('#search').addEventListener('input', (e) => { state.search = e.target.value; render(false); });
+  $('#statusFilters').addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-status]'); if (!btn) return;
+    state.status = btn.dataset.status; render(false);
+  });
+  $('#stageFilters').addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-stage]'); if (!btn) return;
+    state.stage = btn.dataset.stage; render(false);
+  });
+  $('#refreshBtn').addEventListener('click', () => { setStatus('idle'); load(true); });
+
+  // Refresh on tab focus / reconnect
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) load(true); });
+  window.addEventListener('online', () => load(true));
+
+  // ---- Boot ---------------------------------------------------------------
+  load(false);
+
+  // ---- Service Worker -----------------------------------------------------
+  if ('serviceWorker' in navigator) {
+    window.addEventListener('load', () => {
+      navigator.serviceWorker.register('./sw.js').catch(err => console.warn('SW failed:', err));
+    });
+  }
+  </script>
+</body>
+</html>
